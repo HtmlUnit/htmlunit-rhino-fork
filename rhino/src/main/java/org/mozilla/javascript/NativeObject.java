@@ -85,7 +85,7 @@ public class NativeObject extends ScriptableObject implements Map {
                         .withMethod(CTOR, "entries", 1, NativeObject::js_entries)
                         .withMethod(CTOR, "fromEntries", 1, NativeObject::js_fromEntries)
                         .withMethod(CTOR, "values", 1, NativeObject::js_values)
-                        .withMethod(CTOR, "hasOwn", 1, NativeObject::js_hasOwn)
+                        .withMethod(CTOR, "hasOwn", 2, NativeObject::js_hasOwn)
                         .withProp(
                                 PROTO,
                                 PROTO_PROPERTY,
@@ -159,34 +159,37 @@ public class NativeObject extends ScriptableObject implements Map {
 
     private static Object js_hasOwnProperty(
             Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
+        // the key is converted before this is converted to an object
+        Object key = ScriptRuntime.toPropertyKey(args.length < 1 ? Undefined.instance : args[0]);
+
         if (cx.getLanguageVersion() >= Context.VERSION_1_8
                 && (thisObj == null || Undefined.isUndefined(thisObj))) {
             throw ScriptRuntime.typeErrorById(
                     "msg." + (thisObj == null ? "null" : "undef") + ".to.object");
         }
 
-        Object arg = args.length < 1 ? Undefined.instance : args[0];
-
-        return AbstractEcmaObjectOperations.hasOwnProperty(cx, thisObj, arg);
+        return AbstractEcmaObjectOperations.hasOwnProperty(cx, thisObj, key);
     }
 
     private static Object js_propertyIsEnumerable(
             Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
+        // the key is converted before this is converted to an object
+        Object key = ScriptRuntime.toPropertyKey(args.length < 1 ? Undefined.instance : args[0]);
+
         if (cx.getLanguageVersion() >= Context.VERSION_1_8
                 && (thisObj == null || Undefined.isUndefined(thisObj))) {
             throw ScriptRuntime.typeErrorById(
                     "msg." + (thisObj == null ? "null" : "undef") + ".to.object");
         }
 
-        boolean result;
-        Object arg = args.length < 1 ? Undefined.instance : args[0];
         Scriptable so = ScriptRuntime.toObject(s, thisObj);
 
-        if (arg instanceof Symbol) {
-            result = ((SymbolScriptable) so).has((Symbol) arg, so);
-            result = result && isEnumerable((Symbol) arg, thisObj);
+        boolean result;
+        if (ScriptRuntime.isSymbol(key)) {
+            result = ScriptableObject.ensureSymbolScriptable(so).has((Symbol) key, so);
+            result = result && isEnumerable((Symbol) key, so);
         } else {
-            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(arg);
+            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
             // When checking if a property is enumerable, a missing property should
             // return "false" instead of
             // throwing an exception.  See: https://github.com/mozilla/rhino/issues/415
@@ -284,6 +287,50 @@ public class NativeObject extends ScriptableObject implements Map {
 
     private static Object js_defineGetterOrSetter(
             Context cx, VarScope scope, boolean isSetter, Object thisObj, Object[] args) {
+        if (cx.getLanguageVersion() < Context.VERSION_ES6) {
+            return js_defineGetterOrSetterLegacy(isSetter, thisObj, args);
+        }
+
+        // 1. Let O be ? ToObject(this value).
+        if (thisObj == null || Undefined.isUndefined(thisObj)) {
+            throw ScriptRuntime.typeErrorById(
+                    "msg." + (thisObj == null ? "null" : "undef") + ".to.object");
+        }
+        Scriptable o = ScriptRuntime.toObject(scope, thisObj);
+
+        // 2. If IsCallable(getter) is false, throw a TypeError exception.
+        Object getterOrSetter = args.length < 2 ? Undefined.instance : args[1];
+        if (!(getterOrSetter instanceof Callable)) {
+            throw ScriptRuntime.notFunctionError(getterOrSetter);
+        }
+
+        // 3. Let desc be PropertyDescriptor { [[Get]]: getter, [[Enumerable]]: true,
+        //    [[Configurable]]: true }.
+        var desc =
+                new DescriptorInfo(
+                        Boolean.TRUE,
+                        NOT_FOUND,
+                        Boolean.TRUE,
+                        isSetter ? NOT_FOUND : getterOrSetter,
+                        isSetter ? getterOrSetter : NOT_FOUND,
+                        NOT_FOUND);
+
+        // 4. Let key be ? ToPropertyKey(P).
+        Object key = ScriptRuntime.toPropertyKey(args.length < 1 ? Undefined.instance : args[0]);
+
+        // 5. Perform ? DefinePropertyOrThrow(O, key, desc).
+        ScriptableObject so = ensureScriptableObject(o);
+        if (!so.defineOwnProperty(cx, key, desc)) {
+            throw ScriptRuntime.typeErrorById("msg.define.property.failed", String.valueOf(key));
+        }
+
+        // 6. Return undefined.
+        return Undefined.instance;
+    }
+
+    /** The pre ES6 behavior: no ToPropertyKey, no DefinePropertyOrThrow semantics. */
+    private static Object js_defineGetterOrSetterLegacy(
+            boolean isSetter, Object thisObj, Object[] args) {
         if (args.length < 2 || !(args[1] instanceof Callable)) {
             Object badArg = (args.length >= 2 ? args[1] : Undefined.instance);
             throw ScriptRuntime.notFunctionError(badArg);
@@ -316,6 +363,46 @@ public class NativeObject extends ScriptableObject implements Map {
 
     private static Object js_lookupGetterOrSetter(
             Context cx, VarScope scope, boolean isSetter, Object thisObj, Object[] args) {
+        if (cx.getLanguageVersion() < Context.VERSION_ES6) {
+            return js_lookupGetterOrSetterLegacy(isSetter, thisObj, args);
+        }
+
+        // 1. Let O be ? ToObject(this value).
+        if (thisObj == null || Undefined.isUndefined(thisObj)) {
+            throw ScriptRuntime.typeErrorById(
+                    "msg." + (thisObj == null ? "null" : "undef") + ".to.object");
+        }
+        Scriptable o = ScriptRuntime.toObject(scope, thisObj);
+
+        // 2. Let key be ? ToPropertyKey(P).
+        Object key = ScriptRuntime.toPropertyKey(args.length < 1 ? Undefined.instance : args[0]);
+
+        // 3. Repeat,
+        while (o instanceof ScriptableObject) {
+            // a. Let desc be ? O.[[GetOwnProperty]](key).
+            DescriptorInfo desc = ((ScriptableObject) o).getOwnPropertyDescriptor(cx, key);
+
+            // b. If desc is not undefined, then
+            if (desc != null) {
+                // i. If IsAccessorDescriptor(desc) is true, return desc.[[Get]] / desc.[[Set]].
+                if (desc.isAccessorDescriptor()) {
+                    Object getterOrSetter = isSetter ? desc.setter : desc.getter;
+                    return getterOrSetter == NOT_FOUND ? Undefined.instance : getterOrSetter;
+                }
+                // ii. Return undefined.
+                return Undefined.instance;
+            }
+
+            // c. Set O to ? O.[[GetPrototypeOf]]().
+            // d. If O is null, return undefined.
+            o = o.getPrototype();
+        }
+        return Undefined.instance;
+    }
+
+    /** The pre ES6 behavior: no ToPropertyKey, a data property does not stop the lookup. */
+    private static Object js_lookupGetterOrSetterLegacy(
+            boolean isSetter, Object thisObj, Object[] args) {
         if (args.length < 1 || !(thisObj instanceof ScriptableObject)) return Undefined.instance;
 
         ScriptableObject so = (ScriptableObject) thisObj;
@@ -446,11 +533,10 @@ public class NativeObject extends ScriptableObject implements Map {
                 cx,
                 s,
                 arg,
-                (key, value) -> {
-                    if (key instanceof Symbol && obj instanceof SymbolScriptable) {
-                        // using instanceof is correct here
-                        // (see org.mozilla.javascript.tests.es6.Symbol3Test.fromEntries)
-                        ((SymbolScriptable) obj).put((Symbol) key, obj, value);
+                (rawKey, value) -> {
+                    Object key = ScriptRuntime.toPropertyKey(rawKey);
+                    if (ScriptRuntime.isSymbol(key)) {
+                        ScriptableObject.ensureSymbolScriptable(obj).put((Symbol) key, obj, value);
                     } else {
                         StringIdOrIndex id = ScriptRuntime.toStringIdOrIndex(key);
                         if (id.stringId == null) {
@@ -491,9 +577,10 @@ public class NativeObject extends ScriptableObject implements Map {
 
     private static Object js_hasOwn(
             Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
-        Object arg = args.length < 1 ? Undefined.instance : args[0];
-        Object propertyName = args.length < 2 ? Undefined.instance : args[1];
-        return AbstractEcmaObjectOperations.hasOwnProperty(cx, arg, propertyName);
+        // the object is converted before the key
+        Scriptable obj = ScriptRuntime.toObject(s, args.length < 1 ? Undefined.instance : args[0]);
+        Object key = ScriptRuntime.toPropertyKey(args.length < 2 ? Undefined.instance : args[1]);
+        return AbstractEcmaObjectOperations.hasOwnProperty(cx, obj, key);
     }
 
     private static Object js_getOwnPropertyNames(
@@ -537,7 +624,8 @@ public class NativeObject extends ScriptableObject implements Map {
         // interface to admit the new ECMAScript 5 operations?
         Scriptable s2 = getCompatibleObject(cx, s, arg);
         ScriptableObject obj = ensureScriptableObject(s2);
-        Object nameArg = args.length < 2 ? Undefined.instance : args[1];
+        Object nameArg =
+                ScriptRuntime.toPropertyKey(args.length < 2 ? Undefined.instance : args[1]);
         var desc = obj.getOwnPropertyDescriptor(cx, nameArg);
         return desc == null ? Undefined.instance : desc.toObject(f.getDeclarationScope());
     }
@@ -572,7 +660,7 @@ public class NativeObject extends ScriptableObject implements Map {
             Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
         Object arg = args.length < 1 ? Undefined.instance : args[0];
         ScriptableObject obj = ensureScriptableObject(arg);
-        Object name = args.length < 2 ? Undefined.instance : args[1];
+        Object name = ScriptRuntime.toPropertyKey(args.length < 2 ? Undefined.instance : args[1]);
         Object descArg = args.length < 3 ? Undefined.instance : args[2];
         var desc = new DescriptorInfo(ensureScriptableObject(descArg));
         ScriptableObject.checkPropertyDefinition(desc);
@@ -770,7 +858,7 @@ public class NativeObject extends ScriptableObject implements Map {
         Object items = args.length < 1 ? Undefined.instance : args[0];
         Object callback = args.length < 2 ? Undefined.instance : args[1];
 
-        Map<Object, List<Object>> groups =
+        Hashtable groups =
                 AbstractEcmaObjectOperations.groupBy(
                         cx,
                         s,
@@ -783,15 +871,16 @@ public class NativeObject extends ScriptableObject implements Map {
         NativeObject obj = (NativeObject) cx.newObject(s);
         obj.setPrototype(null);
 
-        for (Map.Entry<Object, List<Object>> entry : groups.entrySet()) {
-            Scriptable elements = cx.newArray(s, entry.getValue().toArray());
+        for (Hashtable.Entry entry : groups) {
+            Scriptable elements = cx.newArray(s, ((List<?>) entry.value()).toArray());
 
             ScriptableObject desc = (ScriptableObject) cx.newObject(f.getDeclarationScope());
+            desc.put("writable", desc, Boolean.TRUE);
             desc.put("enumerable", desc, Boolean.TRUE);
             desc.put("configurable", desc, Boolean.TRUE);
             desc.put("value", desc, elements);
 
-            obj.defineOwnProperty(cx, entry.getKey(), desc);
+            obj.defineOwnProperty(cx, entry.key(), desc);
         }
 
         return obj;

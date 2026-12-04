@@ -166,23 +166,13 @@ final class NativeReflect extends ScriptableObject {
         }
 
         ScriptableObject target = checkTarget(args);
+        Object key = ScriptRuntime.toPropertyKey(args[1]);
         DescriptorInfo desc = new DescriptorInfo(ScriptableObject.ensureScriptableObject(args[2]));
+        // ToPropertyDescriptor throws for a non-callable getter or setter
+        // and for a descriptor that is both a data and an accessor descriptor
+        ScriptableObject.checkPropertyDefinition(desc);
 
-        Object key = args[1];
-
-        try {
-            if (key instanceof Symbol) {
-                return target.defineOwnProperty(cx, key, desc);
-            } else {
-                String propertyKey =
-                        ScriptRuntime.toString(
-                                ScriptRuntime.toPrimitive(key, ScriptRuntime.StringClass));
-                return target.defineOwnProperty(cx, propertyKey, desc);
-            }
-
-        } catch (EcmaError e) {
-            return false;
-        }
+        return AbstractEcmaObjectOperations.defineOwnPropertyOrFalse(cx, target, key, desc);
     }
 
     /**
@@ -198,18 +188,16 @@ final class NativeReflect extends ScriptableObject {
          */
         ScriptableObject target = checkTarget(args);
 
-        if (args.length > 1) {
-            if (ScriptRuntime.isSymbol(args[1])) {
-                return ScriptableObject.deleteProperty(target, (Symbol) args[1]);
-            }
-            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(args[1]);
-            if (soi.stringId == null) {
-                return ScriptableObject.deleteProperty(target, soi.index);
-            }
-            return ScriptableObject.deleteProperty(target, soi.stringId);
-        }
+        Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
-        return false;
+        if (ScriptRuntime.isSymbol(key)) {
+            return ScriptableObject.deleteProperty(target, (Symbol) key);
+        }
+        StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
+        if (soi.stringId == null) {
+            return ScriptableObject.deleteProperty(target, soi.index);
+        }
+        return ScriptableObject.deleteProperty(target, soi.stringId);
     }
 
     /**
@@ -227,25 +215,23 @@ final class NativeReflect extends ScriptableObject {
          */
         ScriptableObject target = checkTarget(args);
 
-        if (args.length < 2) {
-            return Undefined.SCRIPTABLE_UNDEFINED;
-        }
+        Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
         Scriptable receiver =
                 (args.length > 2 && args[2] instanceof Scriptable) ? (Scriptable) args[2] : target;
 
         Object prop;
-        if (ScriptRuntime.isSymbol(args[1])) {
-            prop = ScriptableObject.getSuperProperty(target, receiver, (Symbol) args[1]);
+        if (ScriptRuntime.isSymbol(key)) {
+            prop = ScriptableObject.getSuperProperty(target, receiver, (Symbol) key);
         } else {
-            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(args[1]);
+            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
             if (soi.stringId == null) {
                 prop = ScriptableObject.getSuperProperty(target, receiver, soi.index);
             } else {
                 prop = ScriptableObject.getSuperProperty(target, receiver, soi.stringId);
             }
         }
-        return prop == Scriptable.NOT_FOUND ? Undefined.SCRIPTABLE_UNDEFINED : prop;
+        return prop == Scriptable.NOT_FOUND ? Undefined.instance : prop;
     }
 
     /**
@@ -253,7 +239,7 @@ final class NativeReflect extends ScriptableObject {
      * href="https://262.ecma-international.org/12.0/#sec-reflect.getownpropertydescriptor">28.1.6
      * Reflect.getOwnPropertyDescriptor ( target, propertyKey )</a>
      */
-    private static Scriptable getOwnPropertyDescriptor(
+    private static Object getOwnPropertyDescriptor(
             Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
         /*
          * 1. If Type(target) is not Object, throw a TypeError exception.
@@ -263,16 +249,10 @@ final class NativeReflect extends ScriptableObject {
          */
         ScriptableObject target = checkTarget(args);
 
-        if (args.length > 1) {
-            if (ScriptRuntime.isSymbol(args[1])) {
-                var desc = target.getOwnPropertyDescriptor(cx, args[1]);
-                return desc == null ? Undefined.SCRIPTABLE_UNDEFINED : desc.toObject(s);
-            }
+        Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
-            var desc = target.getOwnPropertyDescriptor(cx, ScriptRuntime.toString(args[1]));
-            return desc == null ? Undefined.SCRIPTABLE_UNDEFINED : desc.toObject(s);
-        }
-        return Undefined.SCRIPTABLE_UNDEFINED;
+        DescriptorInfo desc = target.getOwnPropertyDescriptor(cx, key);
+        return desc == null ? Undefined.instance : desc.toObject(s);
     }
 
     /**
@@ -303,18 +283,17 @@ final class NativeReflect extends ScriptableObject {
          */
         ScriptableObject target = checkTarget(args);
 
-        if (args.length > 1) {
-            if (ScriptRuntime.isSymbol(args[1])) {
-                return ScriptableObject.hasProperty(target, (Symbol) args[1]);
-            }
+        Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
-            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(args[1]);
-            if (soi.stringId == null) {
-                return ScriptableObject.hasProperty(target, soi.index);
-            }
-            return ScriptableObject.hasProperty(target, soi.stringId);
+        if (ScriptRuntime.isSymbol(key)) {
+            return ScriptableObject.hasProperty(target, (Symbol) key);
         }
-        return false;
+
+        StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
+        if (soi.stringId == null) {
+            return ScriptableObject.hasProperty(target, soi.index);
+        }
+        return ScriptableObject.hasProperty(target, soi.stringId);
     }
 
     /**
@@ -395,9 +374,8 @@ final class NativeReflect extends ScriptableObject {
          * 4. Return ? target.[[Set]](key, V, receiver).
          */
         ScriptableObject target = checkTarget(args);
-        if (args.length < 2) {
-            return true;
-        }
+
+        Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
         // A missing value must be treated as undefined
         final Object value = args.length > 2 ? args[2] : Undefined.instance;
@@ -413,10 +391,10 @@ final class NativeReflect extends ScriptableObject {
         // returns true would wrongly return false).
         if (receiver != target) {
             if (target instanceof NativeProxy) {
-                if (ScriptRuntime.isSymbol(args[1])) {
-                    target.put((Symbol) args[1], receiver, value);
+                if (ScriptRuntime.isSymbol(key)) {
+                    target.put((Symbol) key, receiver, value);
                 } else {
-                    StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(args[1]);
+                    StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
                     if (soi.stringId == null) {
                         target.put(soi.index, receiver, value);
                     } else {
@@ -426,17 +404,17 @@ final class NativeReflect extends ScriptableObject {
                 return true;
             }
 
-            AbstractEcmaObjectOperations.ordinarySet(cx, s, target, args[1], args[2], receiver);
+            AbstractEcmaObjectOperations.ordinarySet(cx, s, target, key, args[2], receiver);
             return true;
         }
 
         // receiver == target (or target has no own property P):
         // delegate to [[Set]] on the receiver, which correctly fires any proxy
         // set trap when receiver/target is a Proxy.
-        if (ScriptRuntime.isSymbol(args[1])) {
-            target.put((Symbol) args[1], receiver, value);
+        if (ScriptRuntime.isSymbol(key)) {
+            target.put((Symbol) key, receiver, value);
         } else {
-            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(args[1]);
+            StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
             if (soi.stringId == null) {
                 target.put(soi.index, receiver, value);
             } else {
