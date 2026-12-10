@@ -86,19 +86,14 @@ final class NativeReflect extends ScriptableObject {
 
         Scriptable callable = ScriptableObject.ensureScriptable(args[0]);
 
-        if (args[1] instanceof Scriptable) {
-            thisObj = (Scriptable) args[1];
-        } else if (ScriptRuntime.isPrimitive(args[1])) {
-            thisObj = cx.newObject(s, "Object", new Object[] {args[1]});
-        }
-
         if (ScriptRuntime.isSymbol(args[2])) {
             throw ScriptRuntime.typeErrorById("msg.arg.not.object", ScriptRuntime.typeof(args[2]));
         }
         Scriptable argumentsList = ScriptableObject.ensureScriptable(args[2]);
 
+        // thisArgument is passed as it is, like Function.prototype.apply does
         return ScriptRuntime.applyOrCall(
-                true, cx, s, callable, new Object[] {thisObj, argumentsList});
+                true, cx, s, callable, new Object[] {args[1], argumentsList});
     }
 
     /**
@@ -190,14 +185,32 @@ final class NativeReflect extends ScriptableObject {
 
         Object key = ScriptRuntime.toPropertyKey(args.length > 1 ? args[1] : Undefined.instance);
 
+        // [[Delete]] only looks at the own properties of the target;
+        // ScriptableObject.deleteProperty can't be used here
         if (ScriptRuntime.isSymbol(key)) {
-            return ScriptableObject.deleteProperty(target, (Symbol) key);
+            Symbol symbol = (Symbol) key;
+            if (!target.has(symbol, target)) {
+                return true;
+            }
+            target.delete(symbol);
+            return !target.has(symbol, target);
         }
         StringIdOrIndex soi = ScriptRuntime.toStringIdOrIndex(key);
         if (soi.stringId == null) {
-            return ScriptableObject.deleteProperty(target, soi.index);
+            int index = soi.index;
+            if (!target.has(index, target)) {
+                return true;
+            }
+            target.delete(index);
+            return !target.has(index, target);
         }
-        return ScriptableObject.deleteProperty(target, soi.stringId);
+
+        String id = soi.stringId;
+        if (!target.has(id, target)) {
+            return true;
+        }
+        target.delete(id);
+        return !target.has(id, target);
     }
 
     /**

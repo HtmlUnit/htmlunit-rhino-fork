@@ -1014,6 +1014,32 @@ public class NativeProxyTest {
     }
 
     @Test
+    public void getPrototypeOfTrapReturningNull() {
+        String js =
+                "function Ctor() {}\n"
+                        + "var ext = new Proxy({},\n"
+                        + "  { getPrototypeOf: function() { return null; } });\n"
+                        + "var nonExt = new Proxy(Object.preventExtensions(Object.create(null)),\n"
+                        + "  { getPrototypeOf: function() { return null; } });\n"
+                        + "var result = '' + Object.getPrototypeOf(ext);\n"
+                        + "result += ' ' + Reflect.getPrototypeOf(ext);\n"
+                        + "result += ' ' + Object.getPrototypeOf(nonExt);\n"
+                        + "result += ' ' + (ext instanceof Ctor);\n"
+                        + "result += ' ' + Object.prototype.isPrototypeOf(ext);\n";
+        Utils.assertWithAllModes_ES6("null null null false false", js);
+    }
+
+    @Test
+    public void getPrototypeOfTrapReturningNullNonExtensibleTarget() {
+        String js =
+                "var p = new Proxy(Object.preventExtensions({}),\n"
+                        + "  { getPrototypeOf: function() { return null; } });\n"
+                        + "try { Object.getPrototypeOf(p); } catch(e) { '' + e }";
+        Utils.assertWithAllModes_ES6(
+                "TypeError: getPrototypeOf trap has to return the original prototype", js);
+    }
+
+    @Test
     public void setPrototypeOfWithoutHandler() {
         String js =
                 "var o1 = {};\n"
@@ -1500,5 +1526,320 @@ public class NativeProxyTest {
                         + "res;";
         Utils.assertWithAllModes_ES6(
                 "TypeError / not a constructor: true / revoked: false / trap calls: 0", script);
+    }
+
+    @Test
+    public void ownKeysTrapSymbolKey() {
+        String js =
+                "var o = { a: 1 };\n"
+                        + "o[Symbol('s')] = 2;\n"
+                        + "var p = new Proxy(o, { ownKeys: function (t) { return Reflect.ownKeys(t); } });\n"
+                        + "var r = [];\n"
+                        + "try { r.push(JSON.stringify(p)); } catch (e) { r.push(e.name); }\n"
+                        + "try { r.push(JSON.stringify(Object.entries(p))); } catch (e) { r.push(e.name); }\n"
+                        + "try { r.push(Object.getOwnPropertyNames(p).join()); } catch (e) { r.push(e.name); }\n"
+                        + "r.join(' ')";
+        Utils.assertWithAllModes_ES6("{\"a\":1} [[\"a\",1]] a", js);
+    }
+
+    @Test
+    public void ownKeysTrapConcatenatedKey() {
+        String js =
+                "var key = 'a';\n"
+                        + "key += 'b';\n"
+                        + "var p = new Proxy({ ab: 1 }, { ownKeys: function () { return [key]; } });\n"
+                        + "var forIn = [];\n"
+                        + "for (var k in p) forIn.push(k);\n"
+                        + "JSON.stringify(p) + ' ' + JSON.stringify(Object.assign({}, p)) + ' '"
+                        + " + JSON.stringify({ ...p }) + ' ' + forIn.join()";
+        Utils.assertWithAllModes_ES6("{\"ab\":1} {\"ab\":1} {\"ab\":1} ab", js);
+    }
+
+    @Test
+    public void ownKeysTrapIndexKeys() {
+        String js =
+                "var p = new Proxy({ 0: 'x', a: 1 },"
+                        + " { ownKeys: function (t) { return Reflect.ownKeys(t); } });\n"
+                        + "JSON.stringify(p) + ' ' + Object.keys(p).join() + ' '"
+                        + " + JSON.stringify(Object.values(p))";
+        Utils.assertWithAllModes_ES6("{\"0\":\"x\",\"a\":1} 0,a [\"x\",1]", js);
+    }
+
+    @Test
+    public void ownKeysTrapNonExtensibleTarget() {
+        String js =
+                "var forward = { ownKeys: function (t) { return Reflect.ownKeys(t); } };\n"
+                        + "var reversed = { ownKeys: function () { return ['b', 'a']; } };\n"
+                        + "Reflect.ownKeys(new Proxy(Object.freeze({ 0: 'x' }), forward)).join() + ' '"
+                        + " + Reflect.ownKeys(new Proxy(Object.preventExtensions({ a: 1, b: 2 }), reversed)).join()";
+        Utils.assertWithAllModes_ES6("0 b,a", js);
+    }
+
+    @Test
+    public void ownKeysTrapNonConfigurableIndexKey() {
+        String js =
+                "var a = [];\n"
+                        + "Object.defineProperty(a, 0, { value: 1 });\n"
+                        + "Reflect.ownKeys(new Proxy(a,"
+                        + " { ownKeys: function () { return ['0', 'length']; } })).join()";
+        Utils.assertWithAllModes_ES6("0,length", js);
+    }
+
+    @Test
+    public void ownKeysTrapDuplicateConcatenatedKey() {
+        String js =
+                "var key = 'a';\n"
+                        + "key += 'b';\n"
+                        + "var p = new Proxy({}, { ownKeys: function () { return [key, 'ab']; } });\n"
+                        + "try { Reflect.ownKeys(p); 'no error'; } catch (e) { e.name; }";
+        Utils.assertWithAllModes_ES6("TypeError", js);
+    }
+
+    @Test
+    public void ownKeysTrapStringObjectKey() {
+        String js =
+                "var p = new Proxy({}, { ownKeys: function () { return [new String('a')]; } });\n"
+                        + "try { Reflect.ownKeys(p); 'no error'; } catch (e) { e.name; }";
+        Utils.assertWithAllModes_ES6("TypeError", js);
+    }
+
+    @Test
+    public void ownKeysTrapEnumerableKeysOnly() {
+        String js =
+                "var s = Symbol('s'), o = { a: 1 };\n"
+                        + "o[s] = 2;\n"
+                        + "Object.defineProperty(o, 'h', { value: 3, enumerable: false });\n"
+                        + "var p = new Proxy(o, { ownKeys: function () { return ['a', 'h', 'missing', s]; } });\n"
+                        + "Object.keys(p).join() + ' ' + Object.getOwnPropertyNames(p).join() + ' '"
+                        + " + (Object.getOwnPropertySymbols(p)[0] === s)";
+        Utils.assertWithAllModes_ES6("a a,h,missing true", js);
+    }
+
+    @Test
+    public void getOwnPropertyDescriptorTrapGetsStringKey() {
+        String js =
+                "var types = [];\n"
+                        + "var p = new Proxy({ 0: 'x' }, {\n"
+                        + "  ownKeys: function (t) { return Reflect.ownKeys(t); },\n"
+                        + "  getOwnPropertyDescriptor: function (t, k) {"
+                        + " types.push(typeof k); return Reflect.getOwnPropertyDescriptor(t, k); }\n"
+                        + "});\n"
+                        + "Object.keys(p);\n"
+                        + "Object.assign({}, p);\n"
+                        + "types.join()";
+        Utils.assertWithAllModes_ES6("string,string", js);
+    }
+
+    private static final String OWN_KEYS_HELPERS =
+            "var s = Symbol('s');\n"
+                    + "function forward(target, handler) {\n"
+                    + "  handler = handler || {};\n"
+                    + "  handler.ownKeys = function (t) { return Reflect.ownKeys(t); };\n"
+                    + "  return new Proxy(target, handler);\n"
+                    + "}\n"
+                    + "function forInKeys(o) {\n"
+                    + "  var r = [];\n"
+                    + "  for (var k in o) r.push(typeof k + ':' + k);\n"
+                    + "  return r.join();\n"
+                    + "}\n"
+                    + "function sample() {\n"
+                    + "  var o = { a: 1, 0: 'x' };\n"
+                    + "  o[s] = 2;\n"
+                    + "  Object.defineProperty(o, 'h', { value: 3, enumerable: false });\n"
+                    + "  return o;\n"
+                    + "}\n";
+
+    @Test
+    public void forInOwnKeysTrapSkipsSymbolsAndNonEnumerableKeys() {
+        String js = OWN_KEYS_HELPERS + "forInKeys(forward(sample()))";
+        Utils.assertWithAllModes_ES6("string:0,string:a", js);
+    }
+
+    @Test
+    public void forInOwnKeysTrapOrderAndMissingKeys() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "forInKeys(new Proxy({ a: 1, b: 2 },"
+                        + " { ownKeys: function () { return ['b', 'missing', 'a']; } }))";
+        Utils.assertWithAllModes_ES6("string:b,string:a", js);
+    }
+
+    @Test
+    public void forInOwnKeysTrapGetOwnPropertyDescriptor() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "var log = [];\n"
+                        + "var p = forward({ a: 1, b: 2 }, { getOwnPropertyDescriptor: function (t, k) {\n"
+                        + "  log.push(k);\n"
+                        + "  return k === 'b' ? undefined : Reflect.getOwnPropertyDescriptor(t, k); } });\n"
+                        + "forInKeys(p) + ' ' + log.join()";
+        Utils.assertWithAllModes_ES6("string:a a,b", js);
+    }
+
+    @Test
+    public void forInOwnKeysTrapInheritedKeys() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "var o = Object.create({ inherited: 1 });\n"
+                        + "o.own = 1;\n"
+                        + "forInKeys(forward(o))";
+        Utils.assertWithAllModes_ES6("string:own,string:inherited", js);
+    }
+
+    @Test
+    public void forInOwnKeysTrapProxyAsPrototype() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "var o = Object.create(forward(sample()));\n"
+                        + "o.own = 1;\n"
+                        + "forInKeys(o)";
+        Utils.assertWithAllModes_ES6("string:own,string:0,string:a", js);
+    }
+
+    @Test
+    public void forInOwnKeysTrapNonExtensibleAndArrayTarget() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "forInKeys(forward(Object.freeze({ 0: 'x', a: 1 }))) + ' '"
+                        + " + forInKeys(forward([5, 6]))";
+        Utils.assertWithAllModes_ES6("string:0,string:a string:0,string:1", js);
+    }
+
+    @Test
+    public void spreadOwnKeysTrapSymbolAndNonEnumerableKeys() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "var r = { ...forward(sample()) };\n"
+                        + "JSON.stringify(r) + ' ' + r[s] + ' ' + ('h' in r)";
+        Utils.assertWithAllModes_ES6("{\"0\":\"x\",\"a\":1} 2 false", js);
+    }
+
+    @Test
+    public void spreadOwnKeysTrapOrderAndMissingKeys() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "JSON.stringify({ ...new Proxy({ a: 1, b: 2 },"
+                        + " { ownKeys: function () { return ['b', 'missing', 'a']; } }) })";
+        Utils.assertWithAllModes_ES6("{\"b\":2,\"a\":1}", js);
+    }
+
+    @Test
+    public void spreadOwnKeysTrapWithLiteralProperties() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "JSON.stringify({ z: 0, ...forward({ a: 1, 0: 2 }), y: 3 }) + ' '"
+                        + " + JSON.stringify({ a: 0, ...forward({ a: 1 }), b: 9 })";
+        Utils.assertWithAllModes_ES6("{\"0\":2,\"z\":0,\"a\":1,\"y\":3} {\"a\":1,\"b\":9}", js);
+    }
+
+    @Test
+    public void spreadOwnKeysTrapNonExtensibleAndArrayTarget() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "JSON.stringify({ ...forward(Object.freeze({ 0: 'x', a: 1 })) }) + ' '"
+                        + " + JSON.stringify({ ...forward([5, 6]) })";
+        Utils.assertWithAllModes_ES6("{\"0\":\"x\",\"a\":1} {\"0\":5,\"1\":6}", js);
+    }
+
+    @Test
+    public void objectRestOwnKeysTrap() {
+        String js =
+                OWN_KEYS_HELPERS
+                        + "var { a, ...rest } = forward(sample());\n"
+                        + "JSON.stringify(rest) + ' ' + rest[s] + ' ' + a";
+        Utils.assertWithAllModes_ES6("{\"0\":\"x\"} 2 1", js);
+    }
+
+    private static final String PROXY_WITH_OTHER_PROTOTYPE =
+            "var s = Symbol('s'), log = [];\n"
+                    + "function proxy(handler) {\n"
+                    + "  var proto = { inherited: 'target', 0: 'target' };\n"
+                    + "  proto[s] = 'target';\n"
+                    + "  var other = { inherited: 'other', 0: 'other' };\n"
+                    + "  other[s] = 'other';\n"
+                    + "  handler.getPrototypeOf = function () { log.push('getPrototypeOf'); return other; };\n"
+                    + "  return new Proxy(Object.create(proto), handler);\n"
+                    + "}\n";
+
+    @Test
+    public void getWithoutTrapUsesPrototypeChainOfTarget() {
+        String js =
+                PROXY_WITH_OTHER_PROTOTYPE
+                        + "var p = proxy({});\n"
+                        + "[p.inherited, p[0], p[s], String(p.missing), Reflect.get(p, 'inherited'),"
+                        + " log.length].join()";
+        Utils.assertWithAllModes_ES6("target,target,target,undefined,target,0", js);
+    }
+
+    @Test
+    public void getTrapUndefinedOrNullUsesPrototypeChainOfTarget() {
+        String js =
+                PROXY_WITH_OTHER_PROTOTYPE
+                        + "[proxy({ get: undefined }).inherited, proxy({ get: null }).inherited,"
+                        + " log.length].join()";
+        Utils.assertWithAllModes_ES6("target,target,0", js);
+    }
+
+    @Test
+    public void getWithoutTrapProxyAsPrototype() {
+        String js =
+                PROXY_WITH_OTHER_PROTOTYPE
+                        + "var o = Object.create(proxy({}));\n"
+                        + "[o.inherited, o[0], o[s], log.length].join()";
+        Utils.assertWithAllModes_ES6("target,target,target,0", js);
+    }
+
+    @Test
+    public void getWithoutTrapPassesReceiverToGetter() {
+        String js =
+                "var proto = { get me() { return this; } };\n"
+                        + "var p = new Proxy(Object.create(proto), {});\n"
+                        + "var o = Object.create(p), r = {};\n"
+                        + "[p.me === p, o.me === o, Reflect.get(p, 'me', r) === r,"
+                        + " p.__proto__ === proto].join()";
+        Utils.assertWithAllModes_ES6("true,true,true,true", js);
+    }
+
+    @Test
+    public void getWithoutTrapNestedProxies() {
+        String js =
+                "var log = [];\n"
+                        + "var inner = new Proxy(Object.create({ x: 1 }),"
+                        + " { getPrototypeOf: function () { log.push('inner'); return { x: 2 }; } });\n"
+                        + "var outer = new Proxy(inner,"
+                        + " { getPrototypeOf: function () { log.push('outer'); return { x: 3 }; } });\n"
+                        + "outer.x + ' ' + log.length";
+        Utils.assertWithAllModes_ES6("1 0", js);
+    }
+
+    @Test
+    public void getWithoutTrapIncrementWritesToTarget() {
+        String js =
+                "var proto = { n: 1 }, target = Object.create(proto);\n"
+                        + "var p = new Proxy(target, { getPrototypeOf: function () { return { n: 100 }; } });\n"
+                        + "p.n++;\n"
+                        + "[p.n, target.n, target.hasOwnProperty('n'), proto.n].join()";
+        Utils.assertWithAllModes_ES6("2,2,true,1", js);
+    }
+
+    @Test
+    public void getWithoutTrapIgnoresKeysOnlyOnTrapPrototype() {
+        String js =
+                "var sym = Symbol('s'), calls = 0;\n"
+                        + "var fake = { b: 'onlyFake', 1: 'onlyFake1' };\n"
+                        + "fake[sym] = 'fakeSym';\n"
+                        + "var p = new Proxy({}, { getPrototypeOf: function () { calls++; return fake; } });\n"
+                        + "[String(p.b), String(p[1]), String(p[sym]), String(Reflect.get(p, 'b')), calls]"
+                        + ".join()";
+        Utils.assertWithAllModes_ES6("undefined,undefined,undefined,undefined,0", js);
+    }
+
+    @Test
+    public void regExpFromProxyDoesNotCallGetPrototypeOf() {
+        String js =
+                "var p = new Proxy({}, { getPrototypeOf: function () {"
+                        + " throw new RangeError('getPrototypeOf called'); } });\n"
+                        + "String(new RegExp(p))";
+        Utils.assertWithAllModes_ES6("/[object Object]/", js);
     }
 }
