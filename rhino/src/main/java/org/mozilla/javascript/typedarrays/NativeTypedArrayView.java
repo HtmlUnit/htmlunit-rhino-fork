@@ -14,7 +14,6 @@ import java.io.Serial;
 import java.lang.reflect.Array;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -1232,7 +1231,9 @@ public abstract class NativeTypedArrayView<T> extends NativeArrayBufferView
 
         // Temporary array to rely on Java's built-in sort, which is stable.
         Object[] working = toArray();
-        Arrays.sort(working, comparator);
+        // HtmlUnit
+        ArrayLikeAbstractOperations.sort(cx, working, comparator);
+        // end HtmlUnit
         return working;
     }
 

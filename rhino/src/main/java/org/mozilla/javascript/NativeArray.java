@@ -1299,7 +1299,9 @@ public class NativeArray extends ScriptableObject implements List {
         // In case where the comparator is not consistent, the ECMAScript specification states
         // that sort order is implementation-defined, so we can just return the original array.
         try {
-            Arrays.sort(working, comparator);
+            // HtmlUnit
+            ArrayLikeAbstractOperations.sort(cx, working, comparator);
+            // end HtmlUnit
         } catch (IllegalArgumentException e) {
             return o;
         }

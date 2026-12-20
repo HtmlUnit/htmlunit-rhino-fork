@@ -10,6 +10,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.Arrays;
 import java.util.Comparator;
 import org.mozilla.javascript.ScriptableObject.DescriptorInfo;
 
@@ -342,14 +343,6 @@ public class ArrayLikeAbstractOperations {
                     cmpBuf[1] = y;
                     Object ret = compare.call(cx, scope, compareThis, cmpBuf);
 
-                    // HtmlUnit
-                    if (cx.hasFeature(Context.FEATURE_HTMLUNIT_ARRAY_SORT_COMPERATOR_ACCEPTS_BOOL)) {
-                        if (Boolean.FALSE == ret) {
-                            return -1;
-                        }
-                    }
-                    // end HtmlUnit
-
                     double d = ScriptRuntime.toNumber(ret);
                     // Both signs of zero and NaN mean the elements compare equal.
                     if (d < 0) {
@@ -360,6 +353,109 @@ public class ArrayLikeAbstractOperations {
                     return 0;
                 });
     }
+
+    // HtmlUnit
+    private static final int SPIDERMONKEY_INSERTION_SORT_LIMIT = 4;
+
+    /**
+     * Sorts the given array with the comparator (stable).
+     *
+     * <p>If {@link Context#FEATURE_HTMLUNIT_ARRAY_SORT_COMPERATOR_ACCEPTS_BOOL} is enabled, the
+     * array is sorted with the merge sort of SpiderMonkey (Firefox): the comparator is always
+     * called for (earlier element, later element) and the elements are only swapped if the result
+     * is greater than 0. Like in Firefox, comparators that are not consistent (e.g. returning
+     * a boolean) produce the same order. Otherwise Java's {@link Arrays#sort(Object[],
+     * Comparator)} is used; it may throw an {@link IllegalArgumentException} for comparators
+     * that are not consistent.
+     *
+     * @param cx the current context
+     * @param array the array to sort
+     * @param comparator the comparator
+     */
+    public static void sort(Context cx, Object[] array, Comparator<Object> comparator) {
+        if (cx.hasFeature(Context.FEATURE_HTMLUNIT_ARRAY_SORT_COMPERATOR_ACCEPTS_BOOL)) {
+            mergeSortLikeSpiderMonkey(array, comparator);
+            return;
+        }
+        Arrays.sort(array, comparator);
+    }
+
+    /** The algorithm of MergeSort() in SpiderMonkey's ds/Sort.h. */
+    private static void mergeSortLikeSpiderMonkey(Object[] array, Comparator<Object> comparator) {
+        final int length = array.length;
+        if (length <= 1) {
+            return;
+        }
+
+        // insertion sort of small chunks to reduce the number of merge passes
+        for (int lo = 0; lo < length; lo += SPIDERMONKEY_INSERTION_SORT_LIMIT) {
+            final int hi = Math.min(lo + SPIDERMONKEY_INSERTION_SORT_LIMIT, length);
+            for (int i = lo + 1; i < hi; i++) {
+                for (int j = i; ; ) {
+                    if (comparator.compare(array[j - 1], array[j]) <= 0) {
+                        break;
+                    }
+                    final Object tmp = array[j - 1];
+                    array[j - 1] = array[j];
+                    array[j] = tmp;
+                    if (--j == lo) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        Object[] vec1 = array;
+        Object[] vec2 = new Object[length];
+        for (int run = SPIDERMONKEY_INSERTION_SORT_LIMIT; run < length; run *= 2) {
+            for (int lo = 0; lo < length; lo += 2 * run) {
+                final int hi = lo + run;
+                if (hi >= length) {
+                    System.arraycopy(vec1, lo, vec2, lo, length - lo);
+                    break;
+                }
+                final int run2 = Math.min(run, length - hi);
+                mergeRunsLikeSpiderMonkey(vec2, vec1, lo, run, run2, comparator);
+            }
+            final Object[] tmp = vec1;
+            vec1 = vec2;
+            vec2 = tmp;
+        }
+        if (vec1 != array) {
+            System.arraycopy(vec1, 0, array, 0, length);
+        }
+    }
+
+    /** The algorithm of MergeArrayRuns() in SpiderMonkey's ds/Sort.h. */
+    private static void mergeRunsLikeSpiderMonkey(
+            Object[] dst, Object[] src, int lo, int run1, int run2, Comparator<Object> comparator) {
+        int a = lo;
+        int b = lo + run1;
+        int d = lo;
+
+        // runs already in sorted order
+        if (comparator.compare(src[b - 1], src[b]) <= 0) {
+            System.arraycopy(src, lo, dst, lo, run1 + run2);
+            return;
+        }
+
+        while (true) {
+            if (comparator.compare(src[a], src[b]) <= 0) {
+                dst[d++] = src[a++];
+                if (--run1 == 0) {
+                    System.arraycopy(src, b, dst, d, run2);
+                    return;
+                }
+            } else {
+                dst[d++] = src[b++];
+                if (--run2 == 0) {
+                    System.arraycopy(src, a, dst, d, run1);
+                    return;
+                }
+            }
+        }
+    }
+    // end HtmlUnit
 
     // Comparators for the js_sort method. Putting them here lets us unit-test them better.
 

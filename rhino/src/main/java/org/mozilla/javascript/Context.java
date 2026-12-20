@@ -388,7 +388,9 @@ public class Context implements Closeable {
     /**
      * Special to HtmlUnit's Rhino fork.
      *
-     * <p>Indicates that array sort comperator checks for bool results.
+     * <p>Indicates that arrays and typed arrays are sorted like in Firefox (the merge sort of
+     * SpiderMonkey): an element is only moved if the comparator returns a value greater than 0,
+     * therefore comparators returning a boolean (e.g. {@code (a, b) => a > b}) sort the array.
      *
      * <p>By default {@link #hasFeature(int)} returns false.
      */
