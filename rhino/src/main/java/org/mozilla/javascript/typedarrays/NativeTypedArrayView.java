@@ -14,6 +14,7 @@ import java.io.Serial;
 import java.lang.reflect.Array;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -1222,18 +1223,22 @@ public abstract class NativeTypedArrayView<T> extends NativeArrayBufferView
     }
 
     private Object[] sortTemporaryArray(Context cx, VarScope scope, Object[] args) {
-        Comparator<Object> comparator;
-        if (args.length > 0 && Undefined.instance != args[0]) {
-            comparator = ArrayLikeAbstractOperations.getSortComparator(cx, scope, args);
-        } else {
-            comparator = Comparator.comparingDouble(e -> ((Number) e).doubleValue());
-        }
+        // HtmlUnit
 
         // Temporary array to rely on Java's built-in sort, which is stable.
         Object[] working = toArray();
-        // HtmlUnit
-        ArrayLikeAbstractOperations.sort(cx, working, comparator);
+
+        if (args.length > 0 && Undefined.instance != args[0]) {
+            Comparator<Object> comparator =
+                    ArrayLikeAbstractOperations.getSortComparator(cx, scope, args);
+            // the browsers use a merge sort for typed arrays
+            ArrayLikeAbstractOperations.sortTypedArray(cx, working, comparator);
+        } else {
+            Arrays.sort(working, Comparator.comparingDouble(e -> ((Number) e).doubleValue()));
+        }
+
         // end HtmlUnit
+
         return working;
     }
 

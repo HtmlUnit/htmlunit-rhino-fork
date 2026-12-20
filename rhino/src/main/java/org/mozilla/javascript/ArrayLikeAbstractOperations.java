@@ -380,6 +380,68 @@ public class ArrayLikeAbstractOperations {
         Arrays.sort(array, comparator);
     }
 
+    /**
+     * Sorts the elements of a typed array with the comparator given to sort() or toSorted().
+     *
+     * <p>Typed arrays are sorted with a merge sort in all browsers: the comparator is called for
+     * (earlier element, later element) and the elements are only swapped if the result is greater
+     * than 0. If {@link Context#FEATURE_HTMLUNIT_ARRAY_SORT_COMPERATOR_ACCEPTS_BOOL} is enabled,
+     * the merge sort of SpiderMonkey (Firefox) is used, otherwise the one of V8 (Chrome).
+     *
+     * @param cx the current context
+     * @param array the array to sort
+     * @param comparator the comparator
+     */
+    public static void sortTypedArray(Context cx, Object[] array, Comparator<Object> comparator) {
+        if (cx.hasFeature(Context.FEATURE_HTMLUNIT_ARRAY_SORT_COMPERATOR_ACCEPTS_BOOL)) {
+            mergeSortLikeSpiderMonkey(array, comparator);
+            return;
+        }
+        mergeSortTypedArrayLikeV8(array, comparator);
+    }
+
+    /** The algorithm of TypedArrayPrototypeSort() in V8's typed-array-sort.tq. */
+    private static void mergeSortTypedArrayLikeV8(Object[] array, Comparator<Object> comparator) {
+        final int length = array.length;
+        if (length < 2) {
+            return;
+        }
+        final Object[] work = array.clone();
+        // the sorted elements end up in the target (array)
+        mergeSortTypedArrayLikeV8(work, 0, length, array, comparator);
+    }
+
+    /** The algorithm of TypedArrayMergeSort() in V8's typed-array-sort.tq. */
+    private static void mergeSortTypedArrayLikeV8(
+            Object[] source, int from, int to, Object[] target, Comparator<Object> comparator) {
+        final int middle = from + ((to - from) >>> 1);
+
+        // on the next recursion step source becomes target and vice versa
+        if (middle - from > 1) {
+            mergeSortTypedArrayLikeV8(target, from, middle, source, comparator);
+        }
+        if (to - middle > 1) {
+            mergeSortTypedArrayLikeV8(target, middle, to, source, comparator);
+        }
+
+        // TypedArrayMerge()
+        int left = from;
+        int right = middle;
+        for (int targetIndex = from; targetIndex < to; ++targetIndex) {
+            if (left < middle && right >= to) {
+                target[targetIndex] = source[left++];
+            } else if (left < middle) {
+                if (comparator.compare(source[left], source[right]) <= 0) {
+                    target[targetIndex] = source[left++];
+                } else {
+                    target[targetIndex] = source[right++];
+                }
+            } else {
+                target[targetIndex] = source[right++];
+            }
+        }
+    }
+
     /** The algorithm of MergeSort() in SpiderMonkey's ds/Sort.h. */
     private static void mergeSortLikeSpiderMonkey(Object[] array, Comparator<Object> comparator) {
         final int length = array.length;
