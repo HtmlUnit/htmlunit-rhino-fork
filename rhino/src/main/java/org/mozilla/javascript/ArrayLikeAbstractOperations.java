@@ -351,10 +351,10 @@ public class ArrayLikeAbstractOperations {
                     // end HtmlUnit
 
                     double d = ScriptRuntime.toNumber(ret);
-                    int cmp = Double.compare(d, 0);
-                    if (cmp < 0) {
+                    // Both signs of zero and NaN mean the elements compare equal.
+                    if (d < 0) {
                         return -1;
-                    } else if (cmp > 0) {
+                    } else if (d > 0) {
                         return +1;
                     }
                     return 0;
