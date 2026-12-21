@@ -983,7 +983,26 @@ public class ScriptRuntime {
             }
         }
 
-        if (sourceObj instanceof ScriptableObject) {
+        if (AbstractEcmaObjectOperations.canEnumerateOwnPropertiesPerKey(sourceObj)) {
+            // CopyDataProperties: excluded keys are skipped before [[GetOwnProperty]],
+            // the others are checked and read key by key
+            AbstractEcmaObjectOperations.forEachEnumerableOwnProperty(
+                    cx,
+                    sourceObj,
+                    true,
+                    id ->
+                            shouldExcludeProperty(
+                                    id, excludeStrings, excludeIntegers, excludeSymbols),
+                    (id, value) -> {
+                        if (id instanceof Integer) {
+                            result.put((Integer) id, result, value);
+                        } else if (id instanceof Symbol) {
+                            ((ScriptableObject) result).put((Symbol) id, result, value);
+                        } else {
+                            result.put((String) id, result, value);
+                        }
+                    });
+        } else if (sourceObj instanceof ScriptableObject) {
             ScriptableObject so = (ScriptableObject) sourceObj;
             try (var map = so.startCompoundOp(false)) {
                 // Get all enumerable properties (regular + symbols) in one call
@@ -2163,7 +2182,7 @@ public class ScriptRuntime {
         Scriptable superScriptable =
                 asScriptableOrThrowUndefWriteError(cx, scope, superObject, elem, value);
         Scriptable thisScriptable =
-                asScriptableOrThrowUndefWriteError(cx, scope, thisObject, elem, value);
+                asScriptableOrThrowUndefSuperWriteError(cx, scope, thisObject, elem, value);
         return setSuperElem(superScriptable, thisScriptable, elem, value, cx);
     }
 
@@ -2226,7 +2245,7 @@ public class ScriptRuntime {
         Scriptable superScriptable =
                 asScriptableOrThrowUndefWriteError(cx, scope, superObject, property, value);
         Scriptable thisScriptable =
-                asScriptableOrThrowUndefWriteError(cx, scope, thisObject, property, value);
+                asScriptableOrThrowUndefSuperWriteError(cx, scope, thisObject, property, value);
 
         return setSuperProp(superScriptable, thisScriptable, property, value, cx);
     }
@@ -2280,7 +2299,7 @@ public class ScriptRuntime {
         Scriptable superScriptable =
                 asScriptableOrThrowUndefWriteError(cx, scope, superObject, dblIndex, value);
         Scriptable thisScriptable =
-                asScriptableOrThrowUndefWriteError(cx, scope, thisObject, dblIndex, value);
+                asScriptableOrThrowUndefSuperWriteError(cx, scope, thisObject, dblIndex, value);
 
         int index = (int) dblIndex;
         if (index == dblIndex && index >= 0) {
@@ -6030,6 +6049,15 @@ public class ScriptRuntime {
         return scriptable;
     }
 
+    private static Scriptable asScriptableOrThrowUndefSuperWriteError(
+            Context cx, VarScope scope, Object obj, Object elem, Object value) {
+        if (obj == null || Undefined.isUndefined(obj)) {
+            // A super assignment converts the key before rejecting its receiver.
+            throw undefWriteError(obj, toPropertyKey(elem), value);
+        }
+        return toObjectOrNull(cx, obj, scope);
+    }
+
     private static void verifyIsScriptableOrComplainWriteErrorInEs5Strict(
             Object obj, String property, Object value, Context cx) {
         if (!(obj instanceof Scriptable)
@@ -6057,6 +6085,15 @@ public class ScriptRuntime {
     }
 
     public static RuntimeException undefWriteError(Object object, Object id, Object value) {
+        if (object == null || Undefined.isUndefined(object)) {
+            // Formatting the TypeError must not invoke conversions or property getters.
+            if (id instanceof Scriptable && !Undefined.isUndefined(id)) {
+                id = "[object]";
+            }
+            if (value instanceof Scriptable && !Undefined.isUndefined(value)) {
+                value = "[object]";
+            }
+        }
         return typeErrorById(
                 "msg.undef.prop.write", toString(object), toString(id), toString(value));
     }
