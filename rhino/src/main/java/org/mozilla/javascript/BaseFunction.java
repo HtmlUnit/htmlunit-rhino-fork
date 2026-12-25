@@ -8,7 +8,7 @@ package org.mozilla.javascript;
 
 import static org.mozilla.javascript.ClassDescriptor.Builder.value;
 import static org.mozilla.javascript.ClassDescriptor.Destination.PROTO;
-import static org.mozilla.javascript.Symbol.Kind.REGULAR;
+import static org.mozilla.javascript.SymbolKey.Kind.REGULAR;
 
 import java.io.Serial;
 import java.util.EnumSet;
@@ -294,11 +294,12 @@ public class BaseFunction extends ScriptableObject implements Function {
             int index) {
         try (var map = builtIn.startCompoundOp(true)) {
             return ScriptableObject.defineOrdinaryProperty(
-                    (o, i, k, e, m, s) -> {
+                    (o, i, k, e, m, s, br) -> {
                         if (i.value != NOT_FOUND) {
                             builtIn.prototypeProperty =
                                     i.value == null ? UniqueTag.NULL_VALUE : i.value;
                         }
+                        br.set(true);
                         return s;
                     },
                     builtIn,

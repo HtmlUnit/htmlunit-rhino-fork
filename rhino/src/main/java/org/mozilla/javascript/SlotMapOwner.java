@@ -443,7 +443,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
 
     /** A version of "has" that supports symbols. */
     @Override
-    public boolean has(Symbol key, T start) {
+    public boolean has(SymbolKey key, T start) {
         return null != getMap().query(key, 0);
     }
 
@@ -483,7 +483,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
 
     /** Another version of Get that supports Symbol keyed properties. */
     @Override
-    public Object get(Symbol key, T start) {
+    public Object get(SymbolKey key, T start) {
         var slot = getMap().query(key, 0);
         if (slot == null) {
             return Scriptable.NOT_FOUND;
@@ -521,7 +521,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
     }
 
     @Override
-    public void put(Symbol name, T start, Object value) {
+    public void put(SymbolKey name, T start, Object value) {
         Slot<T> slot;
         if (this != start) {
             slot = getMap().query(name, 0);
@@ -535,18 +535,18 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
     }
 
     @Override
-    public void delete(String name) {
-        getMap().compute(this, name, 0, ScriptableObject::checkSlotRemoval);
+    public boolean delete(String name) {
+        return null == getMap().compute(this, name, 0, ScriptableObject::checkSlotRemoval);
     }
 
     @Override
-    public void delete(int index) {
-        getMap().compute(this, null, index, ScriptableObject::checkSlotRemoval);
+    public boolean delete(int index) {
+        return null == getMap().compute(this, null, index, ScriptableObject::checkSlotRemoval);
     }
 
     @Override
-    public void delete(Symbol key) {
-        getMap().compute(this, key, 0, ScriptableObject::checkSlotRemoval);
+    public boolean delete(SymbolKey key) {
+        return null == getMap().compute(this, key, 0, ScriptableObject::checkSlotRemoval);
     }
 
     /**
@@ -600,7 +600,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
     }
 
     void addLazilyInitializedValue(
-            Symbol key, int index, LazilyLoadedCtor<T> init, int attributes) {
+            SymbolKey key, int index, LazilyLoadedCtor<T> init, int attributes) {
         if (key != null && index != 0) throw new IllegalArgumentException(key.toString());
         checkNotSealed(key, index);
         LazyLoadSlot lslot = getMap().compute(this, key, index, ScriptableObject::ensureLazySlot);
@@ -700,7 +700,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
         return getAttributeSlot(null, index).getAttributes();
     }
 
-    public int getAttributes(Symbol sym) {
+    public int getAttributes(SymbolKey sym) {
         return getAttributeSlot(sym).getAttributes();
     }
 
@@ -747,7 +747,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
     }
 
     /** Set attributes of a Symbol-keyed property. */
-    public void setAttributes(Symbol key, int attributes) {
+    public void setAttributes(SymbolKey key, int attributes) {
         checkNotSealed(key, 0);
         var attrSlot = getMap().modify(this, key, 0, 0);
         attrSlot.setAttributes(attributes);
@@ -762,7 +762,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
         return slot;
     }
 
-    private Slot<T> getAttributeSlot(Symbol key) {
+    private Slot<T> getAttributeSlot(SymbolKey key) {
         var slot = getMap().query(key, 0);
         if (slot == null) {
             throw Context.reportRuntimeErrorById("msg.prop.not.found", key);
@@ -821,7 +821,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
      * @param value the initial value of the property
      * @param attributes the attributes of the JavaScript property
      */
-    public void defineProperty(Symbol key, Object value, int attributes) {
+    public void defineProperty(SymbolKey key, Object value, int attributes) {
         checkNotSealed(key, 0);
         put(key, getThis(), value);
         setAttributes(key, attributes);
@@ -853,7 +853,7 @@ public abstract class SlotMapOwner<T extends PropHolder<T>> implements PropHolde
 
         for (var slot : map) {
             if ((getNonEnumerable || (slot.getAttributes() & DONTENUM) == 0)
-                    && (getSymbols || !(slot.getName() instanceof Symbol))) {
+                    && (getSymbols || !(slot.getName() instanceof SymbolKey))) {
                 a[c++] = slot.getKey();
             }
         }
