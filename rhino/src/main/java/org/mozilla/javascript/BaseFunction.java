@@ -104,7 +104,7 @@ public class BaseFunction extends ScriptableObject implements Function {
                                 BaseFunction::js_protoArgumentsSetter,
                                 DONTENUM | READONLY)
                         // HtmlUnit
-                        .withProp(
+                        .withAccessor(
                                 PROTO,
                                 "caller",
                                 BaseFunction::js_protoCallerGetter,
@@ -674,12 +674,16 @@ public class BaseFunction extends ScriptableObject implements Function {
     }
 
     // HtmlUnit
-    private static Object js_protoCallerGetter(Scriptable thisObj) {
+    private static Object js_protoCallerGetter(
+            Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
         return LambdaConstructor.convertThisObject(thisObj, BaseFunction.class).getCaller();
     }
 
-    private static void js_protoCallerSetter(Scriptable thisObj, Object value) {
-        LambdaConstructor.convertThisObject(thisObj, BaseFunction.class).setCaller(value);
+    private static Object js_protoCallerSetter(
+            Context cx, JSFunction f, Object nt, VarScope s, Object thisObj, Object[] args) {
+        LambdaConstructor.convertThisObject(thisObj, BaseFunction.class)
+                .setCaller(args.length > 0 ? args[0] : Undefined.instance);
+        return Undefined.instance;
     }
 
     Object getCaller() {
