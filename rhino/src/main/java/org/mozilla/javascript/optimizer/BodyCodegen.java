@@ -2810,7 +2810,7 @@ class BodyCodegen {
                 "callSpecial",
                 "(Lorg/mozilla/javascript/Context;"
                         + "Lorg/mozilla/javascript/Callable;"
-                        + "Lorg/mozilla/javascript/Scriptable;"
+                        + "Ljava/lang/Object;"
                         + "[Ljava/lang/Object;"
                         + "Lorg/mozilla/javascript/VarScope;"
                         + "Ljava/lang/Object;"
@@ -2854,7 +2854,7 @@ class BodyCodegen {
                 "callSpecial",
                 "(Lorg/mozilla/javascript/Context;"
                         + "Lorg/mozilla/javascript/Callable;"
-                        + "Lorg/mozilla/javascript/Scriptable;"
+                        + "Ljava/lang/Object;"
                         + "[Ljava/lang/Object;"
                         + "Lorg/mozilla/javascript/VarScope;"
                         + "Ljava/lang/Object;"
@@ -3304,7 +3304,7 @@ class BodyCodegen {
                 ByteCode.INVOKEVIRTUAL,
                 "org.mozilla.javascript.ScriptRuntime$LookupResult",
                 "getThis",
-                "()Lorg/mozilla/javascript/Scriptable;");
+                "()Ljava/lang/Object;");
     }
 
     private void updateLineNumber(Node node) {
@@ -3655,11 +3655,14 @@ class BodyCodegen {
             Iterator<ExceptionInfo> iter = exceptionInfo.descendingIterator();
             while (iter.hasNext()) {
                 ExceptionInfo ei = iter.next();
-                for (int i = 0; i < EXCEPTION_MAX; i++) {
-                    if (ei.handlerLabels[i] != 0 && ei.currentFinally == null) {
-                        endCatch(ei, i, finallyStart);
-                        ei.exceptionStarts[i] = 0;
-                        ei.currentFinally = finallyBlock;
+                if (ei.currentFinally == null) {
+                    // stop all the handlers of this try block
+                    for (int i = 0; i < EXCEPTION_MAX; i++) {
+                        if (ei.handlerLabels[i] != 0) {
+                            endCatch(ei, i, finallyStart);
+                            ei.exceptionStarts[i] = 0;
+                            ei.currentFinally = finallyBlock;
+                        }
                     }
                 }
                 if (ei.finallyBlock == finallyBlock) {
@@ -3681,11 +3684,14 @@ class BodyCodegen {
             Iterator<ExceptionInfo> iter = exceptionInfo.descendingIterator();
             while (iter.hasNext()) {
                 ExceptionInfo ei = iter.next();
-                for (int i = 0; i < EXCEPTION_MAX; i++) {
-                    if (ei.handlerLabels[i] != 0 && ei.currentFinally == finallyBlock) {
-                        ei.exceptionStarts[i] = finallyEnd;
-                        ei.currentFinally = null;
+                if (ei.currentFinally == finallyBlock) {
+                    // resume all the handlers of this try block
+                    for (int i = 0; i < EXCEPTION_MAX; i++) {
+                        if (ei.handlerLabels[i] != 0) {
+                            ei.exceptionStarts[i] = finallyEnd;
+                        }
                     }
+                    ei.currentFinally = null;
                 }
                 if (ei.finallyBlock == finallyBlock) {
                     break;
