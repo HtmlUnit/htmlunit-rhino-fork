@@ -1523,7 +1523,7 @@ public abstract class NativeTypedArrayView<T> extends NativeArrayBufferView
             }
             mapFn = (Function) mapArg;
             if (args.length >= 3) {
-                mapFnThisArg = ScriptableObject.ensureScriptable(args[2]);
+                mapFnThisArg = args[2];
             }
         }
 
